@@ -26,6 +26,23 @@ interface SinceByRepoBody {
 }
 
 /**
+ * Validate an optional `since` query value. Absent or empty resolves to
+ * undefined so callers apply their own default; anything else must parse as
+ * a date and is normalized to ISO. The value is bound to a `::timestamptz`
+ * cast in SQL, so rejecting garbage here turns a client mistake into a 400
+ * instead of a QueryFailedError 500 — matching the validation the POST
+ * endpoints (parseSinceByRepo) and the dashboard controller already apply.
+ */
+function parseSinceQuery(since?: string): string | undefined {
+  if (since === undefined || since === "") return undefined;
+  const parsed = new Date(since);
+  if (Number.isNaN(parsed.getTime())) {
+    throw new BadRequestException("`since` must be a valid ISO timestamp");
+  }
+  return parsed.toISOString();
+}
+
+/**
  * Validate a `{ since_by_repo: { "<owner/repo>": "<ISO timestamp>" } }` body
  * into parallel `repoNames` / `sinceValues` arrays. Repo names are lowercased
  * (for the case-insensitive JOIN) and timestamps normalized to ISO. Throws
@@ -143,7 +160,7 @@ export class MinersController {
     const pagination = parsePaginationQuery(limit, cursor);
     return this.miners.getPullRequests(
       githubId,
-      MinersService.resolveSince(since),
+      MinersService.resolveSince(parseSinceQuery(since)),
       pagination,
     );
   }
@@ -222,7 +239,11 @@ export class MinersController {
     @Query("limit") limit?: string,
   ): Promise<unknown> {
     const pagination = parsePaginationQuery(limit, cursor);
-    return this.miners.getIssues(githubId, since ?? null, pagination);
+    return this.miners.getIssues(
+      githubId,
+      parseSinceQuery(since) ?? null,
+      pagination,
+    );
   }
 
   @Post(":githubId/issues")
